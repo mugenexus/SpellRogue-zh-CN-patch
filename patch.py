@@ -95,8 +95,15 @@ def apply(game_dir, action):
     backups = tuple(p.with_name(p.name + ".spellrogue-zh-cn.original") for p in paths)
     hashes = (config["source"]["bundle"], config["source"]["catalog"])
     current = tuple(p.read_bytes() for p in paths)
-    original = tuple(backup.read_bytes() if backup.exists() else data
-                     for backup, data in zip(backups, current))
+    # Early local builds used the shorter suffix for stock resource backups.
+    legacy = tuple(p.with_suffix(p.suffix + ".original") for p in paths)
+    available = tuple(backup if backup.exists() else older for backup, older in zip(backups, legacy))
+    originals = []
+    for data, expected, backup, saved in zip(current, hashes, backups, available):
+        if backup.exists() or (sha256(data) != expected and saved.exists()):
+            data = saved.read_bytes()
+        originals.append(data)
+    original = tuple(originals)
     if tuple(map(sha256, original)) != hashes:
         raise ValueError(f"只支持原版 {config['version']} 的简体中文资源。"
                          "如果已装其他补丁，请先恢复原版。")
@@ -115,7 +122,7 @@ def apply(game_dir, action):
                     stream.write(data)
         if tuple(p.read_bytes() for p in backups) != original:
             raise ValueError("备份校验失败。")
-    elif not all(p.exists() for p in backups):
+    elif not all(p.exists() for p in available):
         raise ValueError("找不到安装时创建的完整备份。")
 
     replace_pair(paths, current, target)
